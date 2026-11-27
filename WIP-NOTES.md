@@ -1,47 +1,42 @@
-# WIP notes — spike dihentikan
+# WIP notes — spike dihentikan (hold kedua)
 
-Status: **HOLD**. Pemilik mengubah arah: arsitektur harus didesain ulang agar berjalan sepenuhnya di **paket gratis** (tanpa Workers Paid, tanpa Supabase Pro), dan kemungkinan besar **tanpa Next.js SSR di Workers**. Tidak ada item spike baru yang dilanjutkan. Pull request belum dibuka.
+Status: **HOLD**. Pemilik mengubah arah lagi: **semuanya di Cloudflare dan gratis**. Tanpa Supabase. Tanpa VPS. Pekerjaan yang bergantung pada Supabase atau VPS dihentikan. Pull request tidak dibuka.
 
-Tanggal catatan: 27 November 2026 (UTC).
+Tanggal catatan: 27 November 2026 (UTC). Branch: `cursor/spike-hold-wip-259f`.
 
-## Yang sudah dikerjakan
+## Arah yang sudah ditinggalkan
 
-Tidak ada kode aplikasi, migrasi, tes, atau konfigurasi Worker yang masuk ke repo. Pekerjaan berhenti di persiapan baca dokumen dan lingkungan mesin agen:
+1. **Workers Paid + Workflows + Supabase** (`ARSITEKTUR-CLOUDFLARE.md`, spike S1–S8). Tidak dikerjakan.
+2. **Rp0 dengan Supabase Free + VPS Rumahweb** (dokumen arsitektur sempat disetujui di percakapan, file `docs/ARSITEKTUR-GRATIS.md` **tidak pernah ditulis ke repo**). Scaffold Supabase CLI sempat dimulai, lalu dihentikan. Bukan keputusan yang berlaku.
 
-- `BRIEF-WOWO.md` dan `ARSITEKTUR-CLOUDFLARE.md` sudah dibaca. Dokumen arsitektur (bukan brief) adalah acuan spike: vinext dulu, dua Worker (`afiliasiku-web` + `afiliasiku-publisher`), antrean hibrida Postgres + Workflows.
-- Skill Cloudflare (vinext / Workers / Wrangler) dan skill Supabase (termasuk RLS) sudah dibaca secukupnya untuk mulai S1.
-- Di mesin agen (bukan di repo): Docker terpasang dan `dockerd` sempat jalan. `supabase start` **belum** dijalankan. Tidak ada akun eksternal yang dibuat dan tidak ada deploy.
+## Yang ada di repo
 
-Repo saat hold hanya berisi `README.md` awal (`# afiliasiku`) plus catatan ini.
+Tidak ada kode aplikasi, tes, Worker, atau angka ukur.
+
+- `README.md` — judul saja.
+- `supabase/config.jsonc` — hasil `supabase init` (CLI 3.4.0) dengan suntingan lokal yang sekarang **tidak dipakai**: `project_id` afiliasiku, `enable_signup` false, TOTP enroll/verify nyala, `auto_expose_new_tables` false, `site_url` `http://127.0.0.1:5173`.
+- `supabase/migrations/20261127204200_init_core.sql` — file kosong dari `supabase migration new`. Tidak ada tabel, RLS, atau RPC.
+- `supabase/seed.sql` — komentar saja.
+- `supabase start` di mesin agen **gagal** (`permission denied` ke Docker socket). Tidak ada database yang naik. Tidak ada akun eksternal dan tidak ada deploy.
 
 ## Yang sudah diukur
 
-Tidak ada angka. Belum ada:
+Tidak ada. Tidak ada build, ukuran bundle, CPU, latensi, tes crash, atau Auth.
 
-- `vinext check`, build vinext, atau fallback `@opennextjs/cloudflare`
-- ukuran skrip Worker (mentah / terkompresi) dibanding batas 64 MiB uncompressed
-- `startup_time_ms`, CPU, atau memori
-- latensi supabase-js
-- uji cron, unggah YouTube, signed URL, atau Auth/TOTP
+## Reusable tanpa Supabase
 
-Catatan dari dokumen (bukan hasil ukur): halaman Workers limits yang dikutip arsitektur memakai batas **64 MiB uncompressed**; halaman OpenNext/Workflows yang lebih lama masih menulis 3 MiB / 10 MiB compressed. Itu belum diverifikasi dengan `wrangler deploy --dry-run`.
+**Belum ada modul yang ditulis.** Yang berikut reusable sebagai logika (bukan sebagai SQL Supabase, PostgREST, atau Edge Function):
 
-## Yang independen dari adapter dan bisa dipakai ulang
-
-**Belum diimplementasi.** Daftar ini hanya menandai bagian desain yang tidak tergantung vinext, OpenNext, atau SSR Next.js di Workers, supaya desain gratis berikutnya tidak membuangnya:
-
-| Bagian | Kenapa tetap relevan |
+| Bagian | Tanpa Supabase |
 |---|---|
-| Enkripsi token AES-256-GCM (Web Crypto, IV 12 byte, tag 128 bit, `token_key_id`, rotasi V1→V2) | Hanya butuh `crypto.subtle` dan secret Worker/env. Tidak butuh Next.js. |
-| State machine idempotensi `publish_state` (fase `claimed` → `container_created` → `upload_session` → `upload_done` → `publish_requested` → `published`, plus `needs_verification`) | Aturan “tulis penanda sebelum panggilan yang tidak idempoten; jangan memanggil ulang secara buta”. Berlaku untuk cron + lease maupun Workflows. |
-| Klaim atomik `claim_schedule(id, revision)` dengan lease, dan batal/jadwal ulang lewat kenaikan `revision` | Logika SQL/PostgREST. Eksekutor (Workflow vs cron) bisa diganti. |
-| Aturan anti-spam “per hari” dihitung pada hari **WIB (`Asia/Jakarta`)**, sementara cron Cloudflare berjalan di UTC | Aturan kalender, bukan adapter. |
-| Migrasi Postgres dengan **RLS di semua tabel**, AAL2 untuk rute admin, `service_role` hanya di publisher / server | Supabase tetap dipakai untuk Postgres, Auth, dan Storage menurut brief. Paket Free vs Pro mengubah batas file dan jeda, bukan bentuk RLS. |
-| Unggah YouTube resumable per chunk 8 MiB (Range + `FixedLengthStream`, satu chunk satu langkah, session URI disimpan sebelum chunk pertama) | Pola streaming supaya tidak mem-buffer file di memori 128 MB. Tetap berguna kalau publisher tetap Worker, termasuk paket Free (hati-hati batas CPU 10 ms dan 50 subrequest). |
-| Parsing CSV/XLSX laporan Shopee di browser, bukan di Worker | Menghindari filesystem, `sharp`, dan SheetJS di global scope. |
+| AES-256-GCM | Web Crypto di Worker: IV 12 byte, tag 128 bit, `key_id`, rotasi V1→V2, `timingSafeEqual`. Kunci dari secret Worker. Tidak butuh Postgres. |
+| State machine `publish_state` | Fase `claimed` → `container_created` → `upload_session` → `upload_done` → `publish_requested` → `published`, plus `needs_verification`. Aturan: tulis penanda sebelum panggilan yang tidak idempoten; saat retry, rekonsiliasi, jangan memanggil ulang secara buta. Penyimpanan bisa D1/KV/DO, bukan tabel Supabase. |
+| Anti-spam per hari WIB | Hari dihitung di `Asia/Jakarta` walaupun cron Cloudflare UTC: maks posting per hari per platform, jeda minimum, ulang produk, tolak caption identik, wajib konten + pengungkapan affiliate. Murni aturan kalender. |
+| Adapter platform | Kontrak TS per platform (IG, FB Page, Threads, YouTube, Telegram, dan sisanya manual). Tidak terikat host. |
+| Upload YouTube resumable | Chunk 8 MiB, `Content-Range`, jawaban 308, probe `bytes */N`, session URI disimpan sebelum chunk pertama, lanjut setelah putus, satu video. Di Worker: stream + `FixedLengthStream`, bukan buffer satu file. Batas Workers Free (CPU 10 ms, 50 subrequest, tidak ada proses panjang) tetap mengikat dan belum diukur. |
 
-Yang **terikat** ke desain berbayar dan harus ditinjau ulang: SSR Next.js di Worker (CPU Free 10 ms), Cloudflare Workflows sebagai eksekutor (langkah berulang + CPU per langkah), cron tiap menit sebagai pemicu produksi, dan asumsi Workers Paid / Supabase Pro (unggahan video, signed URL besar, proyek tidak dijeda).
+Yang **tidak** reusable apa adanya karena mengikat Supabase atau VPS: RLS/`auth.uid()`/AAL2 JWT, RPC `create_schedule` / `record_click` / `import_rows`, `FOR UPDATE SKIP LOCKED` lewat koneksi Postgres, Edge Function `oauth-start`/`oauth-callback`, Storage TUS, `supabase-js`, role `service_role`, dan worker Docker di VPS.
 
 ## Berikutnya
 
-Menunggu instruksi revisi setelah arsitektur paket gratis diputuskan. Jangan menganggap S1–S8 lulus atau gagal; semuanya **belum diuji**.
+Menunggu arsitektur Cloudflare gratis (tanpa Supabase, tanpa VPS). Jangan melanjutkan scaffold di `supabase/`.

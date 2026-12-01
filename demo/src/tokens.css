@@ -1,0 +1,18 @@
+:root {
+  --paper: #fff6e0;
+  --ink: #111111;
+  --white: #ffffff;
+  --yellow: #ffd60a;
+  --pink: #ff9ec4;
+  --cyan: #8be3ff;
+  --green: #86f0a6;
+  --orange: #ff7a45;
+  --lilac: #c9b6ff;
+  --hole: #c8b48a;
+  --font-display: "Space Grotesk", "Arial Black", sans-serif;
+  --font-mono: "Space Mono", ui-monospace, monospace;
+  --shadow: 5px 5px 0 var(--ink);
+  --shadow-sm: 3px 3px 0 var(--ink);
+  --line: 3px solid var(--ink);
+  color-scheme: light;
+}

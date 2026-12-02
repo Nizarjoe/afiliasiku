@@ -91,6 +91,17 @@ describe('ulang produk 7 hari', () => {
     expect(found.map((item) => item.code)).toEqual(['gap', 'repeat']);
   });
 
+  it('menolak posting kedua pada hari yang sama saat tahap 1', () => {
+    const found = findViolations([post({ runAt: t0, productId: 'p-lain' })], {
+      productId: 'p-baru',
+      productLabel: 'Rak sepatu',
+      accountKey: 'instagram',
+      runAt: t0 + MIN_GAP_MS,
+    }, { maxPerDay: 1 });
+    expect(found.map((item) => item.code)).toContain('stage');
+    expect(found.some((item) => /1 posting per hari/.test(item.message))).toBe(true);
+  });
+
   it('tidak bentrok dengan posting yang sama saat digeser', () => {
     const found = findViolations([post({ id: 's1', runAt: t0 })], {
       id: 's1',

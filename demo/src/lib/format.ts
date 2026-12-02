@@ -5,6 +5,17 @@ const MONTH = new Intl.DateTimeFormat('id-ID', {
   month: 'short',
 });
 
+/** Terima 259000, 89.000, dan Rp89.000. Kosong atau 0 tidak lolos. */
+export function parseRupiahInput(raw: string): number | null {
+  const compact = raw.trim().toLowerCase().replace(/\s+/g, '').replace(/^rp/, '');
+  if (!compact || compact.includes(',')) return null;
+  const body = /^\d{1,3}(\.\d{3})+$/.test(compact) ? compact.replace(/\./g, '') : compact;
+  if (!/^\d+$/.test(body)) return null;
+  const value = Number(body);
+  if (!Number.isSafeInteger(value) || value <= 0 || value > 1_000_000_000_000) return null;
+  return value;
+}
+
 export function formatRupiah(value: number): string {
   const negative = value < 0;
   const body = Math.abs(Math.round(value))

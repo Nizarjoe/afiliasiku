@@ -26,7 +26,7 @@ export const PLATFORMS: readonly Platform[] = [
   { key: 'facebook', label: 'Facebook Page', mode: 'auto', captionMax: 5000 },
   { key: 'threads', label: 'Threads', mode: 'auto', captionMax: 500 },
   { key: 'youtube', label: 'YouTube', mode: 'auto', captionMax: 5000 },
-  { key: 'telegram', label: 'Telegram', mode: 'auto', captionMax: 1024 },
+  { key: 'telegram', label: 'Telegram', mode: 'auto', captionMax: 4096 },
   { key: 'pinterest', label: 'Pinterest', mode: 'conditional', captionMax: 500 },
   { key: 'x', label: 'X', mode: 'manual', captionMax: 280 },
   { key: 'tiktok', label: 'TikTok', mode: 'manual', captionMax: 2200 },
@@ -45,10 +45,32 @@ export function deliveryMode(platform: Platform): 'auto' | 'manual' {
   return platform.mode === 'auto' ? 'auto' : 'manual';
 }
 
+export const PLATFORM_INITIAL: Record<PlatformKey, string> = {
+  instagram: 'IG',
+  facebook: 'FB',
+  threads: 'TH',
+  youtube: 'YT',
+  telegram: 'TG',
+  pinterest: 'PIN',
+  x: 'X',
+  tiktok: 'TT',
+  whatsapp: 'WA',
+};
+
 export function modeLabel(mode: PlatformMode): string {
   if (mode === 'auto') return 'Otomatis';
-  if (mode === 'conditional') return 'Bersyarat, jalur manual';
-  return 'Manual';
+  if (mode === 'conditional') return 'Bersyarat';
+  return 'Manual berbantu';
+}
+
+export function accountNote(mode: PlatformMode): string {
+  if (mode === 'auto') {
+    return 'Terhubung via OAuth. Token terenkripsi di server. Demo ini tidak menyimpan token.';
+  }
+  if (mode === 'conditional') {
+    return 'Menunggu persetujuan Standard access. Sementara manual berbantu.';
+  }
+  return 'Tanpa API publik. Posting lewat mode manual berbantu.';
 }
 
 export function platformFromSubId(subId: string): Platform | undefined {

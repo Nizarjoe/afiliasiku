@@ -60,7 +60,7 @@ export function parseCommissionCsv(text: string): CsvParse {
     };
   }
 
-  const table = parseTable(stripped);
+  const table = parseCsvMatrix(stripped);
   const header = table[0];
   if (!header || header.every((cell) => cell.trim() === '')) {
     return { ...empty(), fileError: 'Baris judul kolom tidak ada.' };
@@ -173,7 +173,7 @@ function readTime(raw: string): number | null {
   return Number.isFinite(t) ? t : null;
 }
 
-function parseTable(src: string): string[][] {
+export function parseCsvMatrix(src: string): string[][] {
   const text = src.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const rows: string[][] = [];
   let row: string[] = [];

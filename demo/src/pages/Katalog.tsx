@@ -80,6 +80,9 @@ export function KatalogPage() {
           price: Number(price),
           shopeeUrl: url.trim(),
           category: cleanCategory,
+          imageName: null,
+          baseMessage: '',
+          mediaNames: [],
         },
       });
       setProductId(id);
@@ -110,6 +113,7 @@ export function KatalogPage() {
           platform: platform.key,
           subId: built.subId,
           exampleUrl: example,
+          customLink: null,
           createdAt: Date.now(),
         },
       });

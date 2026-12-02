@@ -1,4 +1,5 @@
 import type { PlatformKey } from './platforms';
+import type { ColumnField, ImportKind } from './importMap';
 
 export type Product = {
   id: string;
@@ -7,6 +8,9 @@ export type Product = {
   price: number;
   shopeeUrl: string;
   category: string;
+  imageName: string | null;
+  baseMessage: string;
+  mediaNames: string[];
 };
 
 export type AffiliateLink = {
@@ -15,6 +19,7 @@ export type AffiliateLink = {
   platform: PlatformKey;
   subId: string;
   exampleUrl: string;
+  customLink: string | null;
   createdAt: number;
 };
 
@@ -26,7 +31,7 @@ export type Variant = {
   updatedAt: number;
 };
 
-export type ScheduleStatus = 'queued' | 'due_manual' | 'posted_manual';
+export type ScheduleStatus = 'queued' | 'published' | 'due_manual' | 'posted_manual';
 
 export type Schedule = {
   id: string;
@@ -53,12 +58,43 @@ export type Conversion = {
   importId: string;
 };
 
+export type ClickStat = {
+  id: string;
+  subId: string;
+  day: string;
+  clicks: number;
+  importId: string;
+};
+
 export type ImportBatch = {
   id: string;
   fileName: string;
+  kind: ImportKind;
   importedAt: number;
   accepted: number;
   rejected: number;
+};
+
+export type ImportTemplate = {
+  id: string;
+  name: string;
+  kind: ImportKind;
+  map: Record<string, ColumnField>;
+};
+
+export type ReminderMode = 'telegram_browser' | 'browser';
+
+export type Rules = {
+  stage: 1 | 2 | 3;
+  minGapHours: number;
+  repeatDays: number;
+  blockIdentical: boolean;
+  reminder: ReminderMode;
+};
+
+export type AccountState = {
+  platform: PlatformKey;
+  connected: boolean;
 };
 
 export type AppState = {
@@ -67,5 +103,9 @@ export type AppState = {
   variants: Variant[];
   schedules: Schedule[];
   conversions: Conversion[];
+  clicks: ClickStat[];
   imports: ImportBatch[];
+  templates: ImportTemplate[];
+  rules: Rules;
+  accounts: AccountState[];
 };

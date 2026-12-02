@@ -120,6 +120,7 @@ export function ImporPage() {
         batch: {
           id: importId,
           fileName,
+          kind: 'conversion',
           importedAt: Date.now(),
           accepted: rows.length,
           rejected,

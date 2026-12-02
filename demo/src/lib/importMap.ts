@@ -1,21 +1,8 @@
 import { parseCsvMatrix } from './csv';
 import { parseRupiahInput } from './format';
-import type { CsvStatus } from './types';
+import type { ColumnField, CsvStatus, ImportKind } from './types';
 
-export type ColumnField =
-  | 'order_id'
-  | 'sub_id'
-  | 'sub_id_1'
-  | 'sub_id_2'
-  | 'status'
-  | 'nilai_pesanan'
-  | 'komisi'
-  | 'waktu_pembelian'
-  | 'tanggal'
-  | 'klik'
-  | 'ignore';
-
-export type ImportKind = 'conversion' | 'click';
+export type { ColumnField, ImportKind };
 
 export type MappedConversion = {
   line: number;

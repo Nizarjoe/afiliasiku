@@ -1,260 +1,204 @@
-import { useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Page, Peg, StatusBanner, Tag } from '../components/ui';
 import { useAsyncAction } from '../components/useAsyncAction';
-import { parseCommissionCsv, type CsvParse, type ParsedRow } from '../lib/csv';
-import { formatRupiah } from '../lib/format';
 import { nid } from '../lib/id';
+import {
+  CLICK_SAMPLE,
+  CONVERSION_SAMPLE,
+  applyMapping,
+  fieldChoices,
+  fieldLabel,
+  guessMapping,
+  readMatrix,
+  type ColumnField,
+} from '../lib/importMap';
 import { publicUrl } from '../lib/publicUrl';
+import type { ImportKind } from '../lib/types';
 import { useApp } from '../state/store';
-import type { Conversion } from '../lib/types';
-
-type LineView = {
-  line: number;
-  kind: 'siap' | 'tolak';
-  orderId: string;
-  detail: string;
-  commission: string;
-};
 
 export function ImporPage() {
   const { state, dispatch } = useApp();
   const action = useAsyncAction();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [parsed, setParsed] = useState<CsvParse | null>(null);
+  const [kind, setKind] = useState<ImportKind>('conversion');
   const [fileName, setFileName] = useState('');
-  const [reading, setReading] = useState(false);
+  const [matrix, setMatrix] = useState<string[][]>([]);
+  const [mapping, setMapping] = useState<Record<string, ColumnField>>({});
+  const [saveTemplate, setSaveTemplate] = useState(true);
+  const [dragging, setDragging] = useState(false);
 
-  const existing = new Set(state.conversions.map((row) => row.orderId));
-  const fresh: ParsedRow[] = [];
-  const views: LineView[] = [];
-  if (parsed && !parsed.fileError) {
-    for (const row of parsed.rows) {
-      if (existing.has(row.orderId)) {
-        views.push({
-          line: row.line,
-          kind: 'tolak',
-          orderId: row.orderId,
-          detail: `order_id ${row.orderId} sudah ada di papan`,
-          commission: formatRupiah(row.commission),
-        });
-      } else {
-        fresh.push(row);
-        views.push({
-          line: row.line,
-          kind: 'siap',
-          orderId: row.orderId,
-          detail: row.status,
-          commission: formatRupiah(row.commission),
-        });
-      }
-    }
-    for (const error of parsed.errors) {
-      views.push({
-        line: error.line,
-        kind: 'tolak',
-        orderId: '—',
-        detail: error.message,
-        commission: '—',
-      });
-    }
-    views.sort((a, b) => a.line - b.line);
+  const headers = matrix[0]?.map((cell) => cell.trim()) ?? [];
+  const existing = useMemo(() => {
+    if (kind === 'click') return new Set(state.clicks.map((row) => `${row.subId}|${row.day}`));
+    return new Set(state.conversions.map((row) => row.orderId));
+  }, [kind, state.clicks, state.conversions]);
+  const parsed = matrix.length > 0 ? applyMapping(matrix, mapping, kind, existing) : null;
+
+  function loadMatrix(name: string, next: string[][]) {
+    const head = next[0]?.map((cell) => cell.trim()) ?? [];
+    const saved = state.templates.find((item) => item.kind === kind && head.every((header) => header in item.map));
+    setFileName(name);
+    setMatrix(next);
+    setMapping(saved?.map ?? guessMapping(head, kind));
+    action.setPhase('idle');
+    action.setMessage('');
   }
 
-  function readFile(file: File) {
-    setReading(true);
-    setParsed(null);
-    setFileName(file.name);
-    if (file.size > 1_000_000) {
-      setReading(false);
+  async function readFile(file: File) {
+    action.setPhase('submitting');
+    try {
+      if (file.size > 2_000_000) {
+        action.setPhase('error');
+        action.setMessage('Berkas terlalu besar untuk demo.');
+        return;
+      }
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.xlsx')) {
+        const XLSX = await import('xlsx');
+        const book = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+        const sheetName = book.SheetNames[0];
+        const sheet = sheetName ? book.Sheets[sheetName] : undefined;
+        if (!sheet) {
+          action.setPhase('error');
+          action.setMessage('Lembar pertama XLSX kosong.');
+          return;
+        }
+        const rows = XLSX.utils.sheet_to_json<(string | number | null)[]>(sheet, { header: 1, raw: false });
+        loadMatrix(file.name, rows.map((row) => (Array.isArray(row) ? row : []).map((cell) => String(cell ?? ''))));
+        return;
+      }
+      loadMatrix(file.name, readMatrix(await file.text()));
+    } catch {
       action.setPhase('error');
-      action.setMessage('Berkas terlalu besar untuk demo.');
-      return;
+      action.setMessage('Berkas tidak terbaca. Coba CSV atau XLSX.');
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = typeof reader.result === 'string' ? reader.result : '';
-      const result = parseCommissionCsv(text);
-      setParsed(result);
-      setReading(false);
-      if (result.fileError) {
-        action.setPhase('error');
-        action.setMessage(result.fileError);
-        return;
-      }
-      if (result.rows.length === 0) {
-        action.setPhase('error');
-        action.setMessage('Tidak ada baris yang lolos. Perbaiki berkas, lalu pilih ulang.');
-        return;
-      }
-      action.setPhase('idle');
-      action.setMessage('');
-    };
-    reader.onerror = () => {
-      setReading(false);
-      action.setPhase('error');
-      action.setMessage('Berkas tidak terbaca.');
-    };
-    reader.readAsText(file);
+  }
+
+  function useSample() {
+    const text = kind === 'click' ? CLICK_SAMPLE : CONVERSION_SAMPLE;
+    loadMatrix(kind === 'click' ? 'laporan-klik-contoh.csv' : 'laporan-konversi-contoh.csv', readMatrix(text));
   }
 
   function commit() {
     if (!parsed || parsed.fileError) return;
-    const accepted = fresh;
-    const rejected = views.filter((item) => item.kind === 'tolak').length;
     void action.run(() => {
-      if (accepted.length === 0) {
-        return { ok: false, message: 'Tidak ada baris yang lolos untuk dimasukkan.' };
-      }
       const importId = nid('imp');
-      const rows: Conversion[] = accepted.map((row) => ({
-        orderId: row.orderId,
-        subId: row.subId,
-        status: row.status,
-        orderValue: row.orderValue,
-        commission: row.commission,
-        purchasedAt: row.purchasedAt,
-        importId,
-      }));
-      dispatch({
-        type: 'import-rows',
-        batch: {
-          id: importId,
-          fileName,
-          kind: 'conversion',
-          importedAt: Date.now(),
-          accepted: rows.length,
-          rejected,
-        },
-        rows,
-      });
-      return {
-        ok: true,
-        message: `${rows.length} baris masuk ke dasbor.${rejected ? ` ${rejected} baris ditolak.` : ''}`,
-      };
+      if (kind === 'click') {
+        if (parsed.clicks.length === 0) return { ok: false, message: 'Tidak ada baris klik yang lolos.' };
+        dispatch({
+          type: 'import-clicks',
+          batch: { id: importId, fileName, kind, importedAt: Date.now(), accepted: parsed.clicks.length, rejected: parsed.errors.length },
+          rows: parsed.clicks.map((row) => ({ id: nid('klik'), subId: row.subId, day: row.day, clicks: row.clicks, importId })),
+        });
+      } else {
+        if (parsed.conversions.length === 0) return { ok: false, message: 'Tidak ada baris yang lolos untuk dimasukkan.' };
+        dispatch({
+          type: 'import-rows',
+          batch: { id: importId, fileName, kind, importedAt: Date.now(), accepted: parsed.conversions.length, rejected: parsed.errors.length },
+          rows: parsed.conversions.map((row) => ({ ...row, importId })),
+        });
+      }
+      if (saveTemplate) {
+        dispatch({ type: 'save-template', template: { id: nid('tpl'), name: fileName || 'template', kind, map: mapping } });
+      }
+      const accepted = kind === 'click' ? parsed.clicks.length : parsed.conversions.length;
+      return { ok: true, message: `${accepted} baris diimpor, ${parsed.errors.length} ditolak.` };
     });
   }
 
-  const busy = reading || action.busy;
-
   return (
-    <Page
-      title="Impor komisi"
-      intro="Berkas CSV dibaca di peramban. Kolom yang hilang dan baris rusak dilaporkan di sini, tidak dikirim ke server."
-    >
+    <Page title="Impor laporan Shopee" intro="Pilih jenis laporan, jatuhkan berkas, lalu sesuaikan kolom. Baris rusak tetap terlihat dan tidak masuk.">
+      <p className="banner banner-bad">Format kolom ekspor Shopee belum terverifikasi. Karena itu pemetaan kolom bisa diatur dan disimpan sebagai template.</p>
       <div className="split split-impor">
         <Peg tilt="b" accent="white">
-          <h2>Berkas</h2>
-          <p>Kolom wajib: order_id, sub_id, status, nilai_pesanan, komisi, waktu_pembelian. Pemisah koma. Angka tanpa titik ribuan.</p>
-          <div className="row-actions">
-            <a className="btn" href={publicUrl('contoh-komisi.csv')} download>
-              Unduh CSV bersih
-            </a>
-            <a className="btn btn-white" href={publicUrl('contoh-komisi-cacat.csv')} download>
-              Unduh CSV cacat
-            </a>
+          <h2>1. Pilih file</h2>
+          <div className="field">
+            <label htmlFor="rtype">Jenis laporan</label>
+            <select id="rtype" value={kind} onChange={(event) => { setKind(event.target.value === 'click' ? 'click' : 'conversion'); setMatrix([]); }}>
+              <option value="conversion">Laporan konversi</option>
+              <option value="click">Laporan klik</option>
+            </select>
           </div>
-          <form
-            className="stack after"
-            onSubmit={(event) => {
+          <div
+            className={`drop ${dragging ? 'is-hot' : ''}`}
+            onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
               event.preventDefault();
-              commit();
+              setDragging(false);
+              const file = event.dataTransfer.files[0];
+              if (file) void readFile(file);
             }}
-            aria-busy={busy}
           >
-            <fieldset disabled={busy}>
-              <div className="field">
-                <label htmlFor="berkas-csv">Berkas CSV</label>
-                <input
-                  ref={inputRef}
-                  id="berkas-csv"
-                  type="file"
-                  accept=".csv,text/csv"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) readFile(file);
-                  }}
-                />
-              </div>
-              <button type="submit" className="btn" disabled={busy || fresh.length === 0}>
-                {action.busy ? 'Memasukkan…' : 'Masukkan baris yang lolos'}
-              </button>
-              {parsed && fresh.length === 0 && !parsed.fileError ? (
-                <p className="hint">Tidak ada baris siap masuk.</p>
-              ) : null}
-            </fieldset>
-          </form>
-          <StatusBanner
-            phase={action.phase}
-            message={action.message}
-            onRetry={() => inputRef.current?.focus()}
-          />
+            Tarik file CSV/XLSX ke sini
+            <div className="row-actions" style={{ justifyContent: 'center' }}>
+              <button type="button" className="btn" onClick={useSample}>Pakai file contoh</button>
+              <label className="btn btn-white">
+                Pilih berkas
+                <input className="sr-only" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readFile(file); }} />
+              </label>
+            </div>
+          </div>
+          <div className="row-actions">
+            <a className="btn btn-white" href={publicUrl('contoh-komisi.csv')} download>Unduh CSV bersih</a>
+            <a className="btn btn-white" href={publicUrl('contoh-komisi-cacat.csv')} download>Unduh CSV cacat</a>
+          </div>
+          <StatusBanner phase={action.phase} message={action.message} onRetry={() => document.getElementById('rtype')?.focus()} />
         </Peg>
         <Peg tilt="d" accent="paper">
-          <h2>Hasil periksa</h2>
-          {!parsed ? <p>Belum ada berkas yang diperiksa.</p> : null}
-          {parsed?.fileError ? <p>Periksa pesan di kiri, lalu pilih berkas lain.</p> : null}
-          {fileName && parsed && !parsed.fileError ? (
-            <p>
-              {fileName}: {fresh.length} siap, {views.filter((item) => item.kind === 'tolak').length} ditolak.
-            </p>
+          <h2>2. Pemetaan kolom</h2>
+          {headers.length === 0 ? <p>Muat file untuk melihat kolom.</p> : null}
+          {fileName ? <p className="mono">{fileName}</p> : null}
+          {headers.map((header) => (
+            <div key={header} className="map-row">
+              <span className="tag">{header}</span>
+              <label className="sr-only" htmlFor={`map-${header}`}>Petakan {header}</label>
+              <select
+                id={`map-${header}`}
+                value={mapping[header] ?? 'ignore'}
+                onChange={(event) => setMapping((current) => ({ ...current, [header]: event.target.value as ColumnField }))}
+              >
+                {fieldChoices(kind).map((field) => <option key={field} value={field}>{fieldLabel(field)}</option>)}
+              </select>
+            </div>
+          ))}
+          {headers.length > 0 ? (
+            <label className="choice">
+              <input type="checkbox" checked={saveTemplate} onChange={(event) => setSaveTemplate(event.target.checked)} />
+              Simpan sebagai template
+            </label>
           ) : null}
+          {parsed?.fileError ? <p className="field-error" role="alert">{parsed.fileError}</p> : null}
+          <button type="button" className="btn" disabled={action.busy || !parsed || Boolean(parsed.fileError) || (kind === 'click' ? parsed.clicks.length === 0 : parsed.conversions.length === 0)} onClick={commit}>
+            {action.busy ? 'Memasukkan…' : `Impor ${kind === 'click' ? parsed?.clicks.length ?? 0 : parsed?.conversions.length ?? 0} baris`}
+          </button>
         </Peg>
       </div>
-      {views.length > 0 ? <Preview views={views} /> : null}
+      {parsed && !parsed.fileError ? <Preview parsed={parsed} kind={kind} /> : null}
     </Page>
   );
 }
 
-function Preview({ views }: { views: LineView[] }) {
+function Preview({
+  parsed,
+  kind,
+}: {
+  kind: ImportKind;
+  parsed: ReturnType<typeof applyMapping>;
+}) {
+  const lines = [
+    ...parsed.conversions.map((row) => ({ line: row.line, kind: 'siap' as const, text: `${row.orderId} · ${row.subId} · ${row.status} · ${row.commission}` })),
+    ...parsed.clicks.map((row) => ({ line: row.line, kind: 'siap' as const, text: `${row.subId} · ${row.day} · ${row.clicks} klik` })),
+    ...parsed.errors.map((row) => ({ line: row.line, kind: 'tolak' as const, text: row.message })),
+  ].sort((a, b) => a.line - b.line);
   return (
     <Peg tilt="a" accent="white" className="after">
-      <h2>Baris</h2>
-      <div className="only-desk">
-        <table className="sheet">
-          <thead>
-            <tr>
-              <th scope="col">Baris</th>
-              <th scope="col">Order</th>
-              <th scope="col">Komisi</th>
-              <th scope="col">Hasil</th>
-            </tr>
-          </thead>
-          <tbody>
-            {views.map((item) => (
-              <tr key={`${item.line}-${item.orderId}-${item.detail}`}>
-                <td className="mono">{item.line}</td>
-                <td className="mono">{item.orderId}</td>
-                <td className="mono">{item.commission}</td>
-                <td>
-                  <Tag kind={item.kind === 'siap' ? 'ok' : 'bad'}>{item.kind === 'siap' ? 'Siap masuk' : 'Ditolak'}</Tag>{' '}
-                  {item.detail}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <ul className="only-mob cards">
-        {views.map((item) => (
-          <li key={`m-${item.line}-${item.detail}`} className="mob-card">
-            <h3>Baris {item.line}</h3>
-            <dl>
-              <div>
-                <dt>Order</dt>
-                <dd className="mono">{item.orderId}</dd>
-              </div>
-              <div>
-                <dt>Komisi</dt>
-                <dd className="mono">{item.commission}</dd>
-              </div>
-              <div>
-                <dt>Hasil</dt>
-                <dd>
-                  <Tag kind={item.kind === 'siap' ? 'ok' : 'bad'}>{item.kind === 'siap' ? 'Siap masuk' : 'Ditolak'}</Tag>{' '}
-                  {item.detail}
-                </dd>
-              </div>
-            </dl>
+      <h2>Pratinjau {kind === 'click' ? 'klik' : 'konversi'}</h2>
+      <ul className="log">
+        {lines.map((row) => (
+          <li key={`${row.line}-${row.text}`}>
+            <strong>Baris {row.line}</strong>
+            <Tag kind={row.kind === 'siap' ? 'ok' : 'bad'}>{row.kind === 'siap' ? 'Siap masuk' : 'Ditolak'}</Tag>
+            <span>{row.text}</span>
           </li>
         ))}
       </ul>

@@ -1,7 +1,9 @@
 import { Component, type ReactNode } from 'react';
 import { BrowserRouter } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { Shell } from './components/Shell';
 import { DEMO_LABEL } from './components/ui';
+import { BioPage } from './pages/Bio';
 import { STORAGE_KEY, StoreProvider } from './state/store';
 
 function basename(): string | undefined {
@@ -47,12 +49,18 @@ class Boundary extends Component<{ children: ReactNode }, CrashState> {
   }
 }
 
+function Frame() {
+  const location = useLocation();
+  if (location.pathname === '/bio') return <BioPage />;
+  return <Shell />;
+}
+
 export function App() {
   return (
     <BrowserRouter basename={basename()}>
       <StoreProvider>
         <Boundary>
-          <Shell />
+          <Frame />
         </Boundary>
       </StoreProvider>
     </BrowserRouter>

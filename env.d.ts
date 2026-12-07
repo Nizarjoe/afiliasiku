@@ -9,7 +9,11 @@ declare namespace Cloudflare {
     ANALYTICS: AnalyticsEngineDataset;
     PUBLISH_WORKFLOW: Workflow<PublishParams>;
     BACKUP_WORKFLOW: Workflow<BackupParams>;
+    FEED_WORKFLOW: Workflow<FeedParams>;
     ASSETS: Fetcher;
+    AI: {
+      run(model: string, input: Record<string, unknown>): Promise<unknown>;
+    };
     OWNER_EMAIL: string;
     POLICY_AUD: string;
     TEAM_DOMAIN: string;
@@ -30,6 +34,18 @@ declare namespace Cloudflare {
     CF_API_TOKEN: string;
     CF_ACCOUNT_ID: string;
     D1_DATABASE_ID: string;
+    SHOPEE_AFFILIATE_ID: string;
+    TELEGRAM_ALLOW_CHAT_IDS: string;
+    META_APP_ID: string;
+    META_APP_SECRET: string;
+    GOOGLE_CLIENT_ID: string;
+    GOOGLE_CLIENT_SECRET: string;
+    PINTEREST_CLIENT_ID: string;
+    PINTEREST_CLIENT_SECRET: string;
+    TIKTOK_CLIENT_KEY: string;
+    TIKTOK_CLIENT_SECRET: string;
+    PINTEREST_ENABLED: string;
+    AI_MODEL: string;
   }
   interface GlobalProps {
     mainModule: typeof import("./src/worker");
@@ -45,4 +61,8 @@ interface PublishParams {
 
 interface BackupParams {
   reason: string;
+}
+
+interface FeedParams {
+  importId: string;
 }

@@ -21,6 +21,18 @@ export const varSchema = z.object({
   CF_API_TOKEN: z.string().min(1),
   CF_ACCOUNT_ID: z.string().min(1),
   D1_DATABASE_ID: z.string().min(1),
+  SHOPEE_AFFILIATE_ID: z.string().regex(/^[A-Za-z0-9]{1,64}$/),
+  TELEGRAM_ALLOW_CHAT_IDS: z.string().min(1),
+  META_APP_ID: z.string().min(1),
+  META_APP_SECRET: z.string().min(1),
+  GOOGLE_CLIENT_ID: z.string().min(1),
+  GOOGLE_CLIENT_SECRET: z.string().min(1),
+  PINTEREST_CLIENT_ID: z.string().min(1),
+  PINTEREST_CLIENT_SECRET: z.string().min(1),
+  TIKTOK_CLIENT_KEY: z.string().min(1),
+  TIKTOK_CLIENT_SECRET: z.string().min(1),
+  PINTEREST_ENABLED: z.enum(["true", "false"]),
+  AI_MODEL: z.string().min(1),
 });
 
 export type Vars = z.infer<typeof varSchema>;

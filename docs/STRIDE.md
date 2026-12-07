@@ -21,3 +21,19 @@ Scope: login, upload, admin API, OAuth start/callback. This is a design check fo
 | OAuth / elevation | The callback is a top-level navigation that skips the Worker. | `run_worker_first` is off. The SPA callback page must POST to the API. C9 has to show the Access cookie is still sent. |
 
 Out of scope here: a real Access policy misroute (the Worker still returns 401), platform rejection of presigned URLs, and billing alerts in the Cloudflare dashboard.
+
+## v2
+
+| Area | Threat | Mitigation |
+|---|---|---|
+| Telegram webhook / spoofing | Seseorang mengirim `update_id` dan menyisipkan produk. | Header `X-Telegram-Bot-Api-Secret-Token` dibanding waktu-tetap. Chat di luar `TELEGRAM_ALLOW_CHAT_IDS` diabaikan. `update_id` unik sehingga pengiriman ulang tidak menulis dua kali. |
+| Telegram / disclosure | Caption atau tautan masuk log. | Log hanya `updateId` dan kode hasil. Balasan bot hanya ke chat yang lolos allowlist. |
+| Telegram / tampering | Tautan pendek dipaksa di-resolve supaya Worker mengunduh halaman Shopee. | Tautan pendek ditolak tanpa `fetch`. Host selain pesan Telegram tidak dihubungi. |
+| OAuth callback / spoofing | Penyerang menukar `code` curian. | `state` UUID sekali pakai, kedaluwarsa 10 menit, PKCE `S256`. Redirect URI harus origin `ALLOWED_ORIGIN`. Pinterest menolak saat flag mati. |
+| OAuth / disclosure | Token platform kembali ke browser atau log. | Token dienkripsi AES-GCM sebelum D1. Log tidak memuat `code`, access token, atau refresh token. Browser hanya menerima redirect ke `/akun`. |
+| OAuth / replay | Callback yang sama diulang. | Baris `oauth_states` dihapus saat dipakai. Pemakaian kedua `state_tidak_valid`. |
+| CSV / tampering | Berkas meminta Worker mengunduh URL sewenang-wenang. | Zod menolak baris. Gambar hanya `https` ke `susercontent.com` atau `cf.shopee.co.id`. Redirect tidak diikuti. Ukuran di atas 512 KB dibuang. |
+| CSV / denial of service | CSV besar menghabiskan 10 ms CPU dalam satu permintaan. | Permintaan hanya menyimpan body ke R2. Urai paling banyak 8 baris atau satu gambar per langkah Workflow. |
+| Admin / elevation | Batch atau feed dipanggil tanpa Access. | Jalur `/api/admin/*` tetap `requireAccess` dan cek `Origin`. Uji 401 mencakup rute baru. |
+| Admin / repudiation | Antrian terbit tanpa persetujuan. | Item batch tetap `draft` sampai persetujuan. Klaim menolak posting kedua pada hari WIB yang sama. |
+| X / biaya | Kode memanggil API X berbayar. | Kit manual hanya merangkai teks. Tidak ada host `api.x.com`. |

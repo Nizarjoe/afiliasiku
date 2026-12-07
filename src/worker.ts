@@ -4,6 +4,7 @@ import { backupAndAlert, createPublish, runHourly, runMinute, startBackupWorkflo
 import { makeDeps } from "./deps";
 import { readVars } from "./env";
 import { log } from "./log";
+import { runFeedStep } from "./feed/ingest";
 import { acknowledgeSleep, advancePublish } from "./publish";
 
 export class PublishWorkflow extends WorkflowEntrypoint<Env, PublishParams> {
@@ -30,6 +31,16 @@ export class PublishWorkflow extends WorkflowEntrypoint<Env, PublishParams> {
   }
 }
 
+export class FeedWorkflow extends WorkflowEntrypoint<Env, FeedParams> {
+  async run(event: Readonly<WorkflowEvent<FeedParams>>, step: WorkflowStep): Promise<{ done: boolean }> {
+    for (let i = 0; i < 200; i += 1) {
+      const result = await step.do(`feed-${i}`, async () => runFeedStep(this.env, event.payload.importId));
+      if (result.done) return { done: true };
+    }
+    return { done: false };
+  }
+}
+
 export class BackupWorkflow extends WorkflowEntrypoint<Env, BackupParams> {
   async run(_event: Readonly<WorkflowEvent<BackupParams>>, step: WorkflowStep): Promise<{ ok: boolean }> {
     const result = await step.do("backup", async () => backupAndAlert(this.env, Date.now()));
@@ -45,7 +56,15 @@ const worker = {
       return Response.json({ error: "env_invalid" }, { status: 500 });
     }
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/")) return app.fetch(request, env, ctx);
+    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) return app.fetch(request, env, ctx);
+    const legal: Record<string, string> = {
+      "/privacy": "/privacy.html",
+      "/privacy/": "/privacy.html",
+      "/data-deletion": "/data-deletion.html",
+      "/data-deletion/": "/data-deletion.html",
+    };
+    const page = legal[url.pathname];
+    if (page) return env.ASSETS.fetch(new Request(new URL(page, request.url), request));
     return env.ASSETS.fetch(request);
   },
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {

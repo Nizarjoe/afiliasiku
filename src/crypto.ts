@@ -246,8 +246,12 @@ export function totpStep(nowMs: number, period = 30): number {
   return Math.floor(nowMs / 1000 / period);
 }
 
+export function normalizeCaption(caption: string): string {
+  return caption.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 export async function textHash(caption: string): Promise<string> {
-  const normalized = caption.trim().toLowerCase().replace(/\s+/g, " ");
+  const normalized = normalizeCaption(caption);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalized));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

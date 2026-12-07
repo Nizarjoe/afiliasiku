@@ -9,6 +9,8 @@ import {
   sendTelegramUrl,
   TELEGRAM_MULTIPART_MAX,
 } from "./telegram";
+import { applyPhase1Gate } from "./phase1";
+import { inboxInitBody, planTikTokChunks, TIKTOK_PRODUCT_MAX, tiktokContentRange } from "./platforms/tiktok";
 import {
   initYouTubeSession,
   probeYouTube,
@@ -84,6 +86,8 @@ const cursorSchema = z.object({
   uncertain: z.boolean().optional(),
   reason: z.string().optional(),
   videoId: z.string().optional(),
+  uploadUrl: z.string().optional(),
+  chunkSize: z.number().int().positive().optional(),
 });
 
 export type Cursor = z.infer<typeof cursorSchema>;
@@ -112,6 +116,7 @@ export type EngineDeps = {
   onCall?: (name: string) => void;
   chunkSize?: number;
   revision?: number;
+  pinterestEnabled?: boolean;
   rangeGet?: (key: string, offset: number, length: number) => Promise<ReadableStream<Uint8Array> | null>;
   openObject?: (key: string) => Promise<ReadableStream<Uint8Array> | null>;
 };
@@ -377,6 +382,8 @@ export async function advancePublish(
     return { action: "done", phase: row.publish_phase };
   }
   if (row.platform === "youtube") return advanceYouTube(db, row, deps, hook);
+  if (row.platform === "tiktok") return advanceTikTok(db, row, deps, hook);
+  if (row.platform === "pinterest") return advancePinterest(db, row, deps, hook);
   const key = planKey(row.platform, row.mime);
   if (key === "manual") return failClosed(db, row, deps, "manual_kit", "manual_platform", hook);
   if (key === "telegram" && (row.size_bytes ?? 0) > TELEGRAM_MULTIPART_MAX) {
@@ -601,12 +608,170 @@ async function advanceYouTube(
   return failClosed(db, row, deps, "needs_verification", "youtube_status", hook);
 }
 
+function accessFromStored(plain: string): string {
+  if (!plain.startsWith("{")) return plain;
+  const parsed = z.object({ accessToken: z.string().min(1) }).safeParse(JSON.parse(plain));
+  if (!parsed.success) throw new Error("token_shape");
+  return parsed.data.accessToken;
+}
+
+async function advanceTikTok(
+  db: D1Database,
+  row: ScheduleRow,
+  deps: EngineDeps,
+  hook: Hook,
+): Promise<AdvanceResult> {
+  const total = row.size_bytes ?? 0;
+  if (!(row.mime ?? "").startsWith("video/")) return failClosed(db, row, deps, "manual_kit", "tiktok_needs_video", hook);
+  if (total > TIKTOK_PRODUCT_MAX) return failClosed(db, row, deps, "manual_kit", "tiktok_over_200mib", hook);
+  const planned = planTikTokChunks(total);
+  if (!planned.ok) return failClosed(db, row, deps, "manual_kit", planned.reason, hook);
+  const cursor = parseCursor(row.publish_cursor);
+  if (row.publish_phase === "intent:init" || row.publish_phase === "intent:chunk") {
+    return failClosed(db, row, deps, "needs_verification", "tiktok_ambiguous", hook);
+  }
+  if (row.publish_phase === "start") {
+    const armed = await cas(db, row, "intent:init", { totalBytes: total, uploadOffset: 0, chunkSize: planned.chunkSize });
+    if (!armed) return { action: "done", phase: "stale" };
+    hook("intent:init");
+    try {
+      const access = accessFromStored(await tokenPlain(row, deps.env));
+      deps.onCall?.("tt.init");
+      const response = await deps.fetch("https://open.tiktokapis.com/v2/post/publish/inbox/video/init/", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${access}`,
+          "content-type": "application/json; charset=UTF-8",
+        },
+        body: JSON.stringify(inboxInitBody(planned, total)),
+      });
+      const body = z.object({
+        data: z.object({ publish_id: z.string().min(1), upload_url: z.url() }),
+        error: z.object({ code: z.string(), message: z.string() }).optional(),
+      }).safeParse(await response.json());
+      if (!response.ok || !body.success || (body.data.error && body.data.error.code !== "ok")) {
+        return failClosed(db, row, deps, "needs_verification", "tiktok_init", hook);
+      }
+      await cas(db, row, "after:init", {
+        uploadUrl: body.data.data.upload_url,
+        publishId: body.data.data.publish_id,
+        uploadOffset: 0,
+        totalBytes: total,
+        chunkSize: planned.chunkSize,
+        uncertain: false,
+      });
+      hook("saved:init");
+      return { action: "continue" };
+    } catch (error) {
+      if (error instanceof Crash) throw error;
+      return failClosed(db, row, deps, "needs_verification", "tiktok_init", hook);
+    }
+  }
+  const offset = cursor.uploadOffset ?? 0;
+  if (!cursor.uploadUrl) return failClosed(db, row, deps, "needs_verification", "upload_missing", hook);
+  if (offset >= total) {
+    await cas(db, row, "needs_verification", { reason: "tiktok_inbox", uploadUrl: cursor.uploadUrl });
+    await closeMedia(row, deps, "needs_verification");
+    return { action: "done", phase: "needs_verification" };
+  }
+  const length = Math.min(cursor.chunkSize ?? planned.chunkSize, total - offset);
+  const armed = await cas(db, row, "intent:chunk", { uncertain: true, uploadOffset: offset, uploadUrl: cursor.uploadUrl });
+  if (!armed) return { action: "done", phase: "stale" };
+  hook("intent:chunk");
+  const stream = deps.rangeGet
+    ? await deps.rangeGet(row.r2_key ?? "", offset, length)
+    : (row.r2_key ? (await deps.env.MEDIA.get(row.r2_key, { range: { offset, length } }))?.body ?? null : null);
+  if (!stream) return failClosed(db, row, deps, "failed", "media_missing", hook);
+  deps.onCall?.("tt.put");
+  let response: Response;
+  try {
+    response = await deps.fetch(cursor.uploadUrl, {
+      method: "PUT",
+      headers: {
+        "content-type": row.mime ?? "video/mp4",
+        "content-length": String(length),
+        "content-range": tiktokContentRange(offset, length, total),
+      },
+      body: stream,
+    });
+  } catch (error) {
+    if (error instanceof Crash) throw error;
+    return failClosed(db, row, deps, "needs_verification", "tiktok_put", hook);
+  }
+  if (response.status !== 200 && response.status !== 201 && response.status !== 206) {
+    return failClosed(db, row, deps, "needs_verification", "tiktok_status", hook);
+  }
+  const next = offset + length;
+  if (next >= total) {
+    await cas(db, row, "needs_verification", {
+      uncertain: false,
+      uploadOffset: total,
+      uploadUrl: cursor.uploadUrl,
+      reason: "tiktok_inbox",
+    });
+    hook("saved:chunk");
+    await closeMedia(row, deps, "needs_verification");
+    return { action: "done", phase: "needs_verification" };
+  }
+  await cas(db, row, "uploading", { uncertain: false, uploadOffset: next, uploadUrl: cursor.uploadUrl, chunkSize: planned.chunkSize });
+  hook("saved:chunk");
+  return { action: "continue" };
+}
+
+async function advancePinterest(
+  db: D1Database,
+  row: ScheduleRow,
+  deps: EngineDeps,
+  hook: Hook,
+): Promise<AdvanceResult> {
+  const enabled = deps.pinterestEnabled ?? deps.env.PINTEREST_ENABLED === "true";
+  if (!enabled) return failClosed(db, row, deps, "manual_kit", "pinterest_disabled", hook);
+  if (row.publish_phase === "intent:pin") return failClosed(db, row, deps, "needs_verification", "pin_ambiguous", hook);
+  if (row.publish_phase !== "start") return { action: "done", phase: row.publish_phase };
+  if (!(row.mime ?? "").startsWith("image/")) return failClosed(db, row, deps, "manual_kit", "pinterest_needs_image", hook);
+  const armed = await cas(db, row, "intent:pin", {});
+  if (!armed) return { action: "done", phase: "stale" };
+  hook("intent:pin");
+  try {
+    const link = await db.prepare(
+      `SELECT l.link FROM schedules s
+       LEFT JOIN affiliate_links l ON l.product_id = s.product_id AND l.platform = 'pinterest'
+       WHERE s.id = ?1`,
+    ).bind(row.id).first<{ link: string | null }>();
+    if (!link?.link || !row.r2_key) return failClosed(db, row, deps, "manual_kit", "pin_incomplete", hook);
+    const signed = await presignGetForKey(deps.env, row.r2_key, deps.now);
+    if (!signed.ok) return failClosed(db, row, deps, "manual_kit", signed.reason, hook);
+    const access = accessFromStored(await tokenPlain(row, deps.env));
+    deps.onCall?.("pin.create");
+    const response = await deps.fetch("https://api.pinterest.com/v5/pins", {
+      method: "POST",
+      headers: { authorization: `Bearer ${access}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        board_id: row.external_id,
+        description: row.caption.slice(0, 500),
+        link: link.link,
+        media_source: { source_type: "image_url", url: signed.url },
+      }),
+    });
+    const body = z.object({ id: z.string().min(1) }).safeParse(await response.json());
+    if (!response.ok || !body.success) return failClosed(db, row, deps, "needs_verification", "pin_rejected", hook);
+    await cas(db, row, "published", { publishId: body.data.id });
+    hook("saved:pin");
+    await closeMedia(row, deps, "published");
+    return { action: "done", phase: "published" };
+  } catch (error) {
+    if (error instanceof Crash) throw error;
+    return failClosed(db, row, deps, "needs_verification", "pin_failed", hook);
+  }
+}
+
 export async function claimDue(
   db: D1Database,
   now: number,
 ): Promise<{ rows: Array<{ id: string; revision: number; run_at: number; platform: string }>; rowsRead: number; rowsWritten: number }> {
   const leaseUntil = now + 900_000;
   const runUntil = now + 600_000;
+  const gated = await applyPhase1Gate(db, now);
   const result = await db
     .prepare(
       `UPDATE schedules
@@ -628,8 +793,8 @@ export async function claimDue(
     .all<{ id: string; revision: number; run_at: number; platform: string }>();
   return {
     rows: result.results,
-    rowsRead: result.meta.rows_read ?? 0,
-    rowsWritten: result.meta.rows_written ?? 0,
+    rowsRead: gated.rowsRead + (result.meta.rows_read ?? 0),
+    rowsWritten: gated.rowsWritten + (result.meta.rows_written ?? 0),
   };
 }
 

@@ -4,11 +4,12 @@ import { z } from "zod";
 import { createSchedule, loadRules, rulesBodySchema } from "./anti-spam";
 import { confirmTotp, requireAccess, requireOrigin, requireStepUp, setupTotp } from "./auth";
 import { readBackup } from "./backup";
-import { bytesToBase64, decryptBytes, encryptBytes, keysFromEnv, timingSafeEqual } from "./crypto";
+import { bytesToBase64, decryptBytes, encryptBytes, keysFromEnv } from "./crypto";
 import type { AppEnv } from "./http";
 import { log } from "./log";
 import { completeMedia, createMediaSchema, createMediaUpload, presignGetForKey } from "./media";
 import { healthReport } from "./monitor";
+import { oauthCallback as platformOauthCallback, telegramHook, v2Handlers } from "./v2/handlers";
 import { wibDay } from "./wib";
 
 const bioSchema = z.object({
@@ -38,8 +39,6 @@ const beaconSchema = z.object({ linkId: z.string().min(1).max(64) });
 const codeSchema = z.object({ code: z.string().regex(/^\d{6}$/) });
 const ownerSchema = z.object({ email: z.email() });
 const downloadSchema = z.object({ key: z.string().min(1) });
-const hookSchema = z.object({ update_id: z.number().int() });
-
 export const adminManifest = [
   { method: "GET", path: "/api/admin/health" },
   { method: "GET", path: "/api/admin/schedules" },
@@ -57,6 +56,15 @@ export const adminManifest = [
   { method: "POST", path: "/api/admin/totp/setup" },
   { method: "POST", path: "/api/admin/totp/confirm" },
   { method: "POST", path: "/api/admin/bio" },
+  { method: "POST", path: "/api/admin/captions" },
+  { method: "POST", path: "/api/admin/batches/week" },
+  { method: "GET", path: "/api/admin/batches/:id" },
+  { method: "POST", path: "/api/admin/batches/:id/approve" },
+  { method: "POST", path: "/api/admin/feed" },
+  { method: "POST", path: "/api/admin/links/build" },
+  { method: "GET", path: "/api/admin/schedules/:id/kit" },
+  { method: "POST", path: "/api/admin/oauth/tiktok" },
+  { method: "POST", path: "/api/admin/oauth/pinterest" },
 ] as const;
 
 async function readJson(c: Context<AppEnv>): Promise<unknown> {
@@ -271,6 +279,7 @@ const handlers: Record<string, (c: Context<AppEnv>) => Promise<Response>> = {
   "POST /api/admin/totp/setup": totpSetup,
   "POST /api/admin/totp/confirm": totpConfirm,
   "POST /api/admin/bio": publishBio,
+  ...v2Handlers,
 };
 
 export function mountAdmin(app: Hono<AppEnv>): void {
@@ -315,12 +324,7 @@ export function mountPublic(app: Hono<AppEnv>): void {
     });
     return c.json({ ok: true });
   });
-  app.post("/api/hooks/telegram", async (c) => {
-    const secret = c.req.header("x-telegram-bot-api-secret-token") ?? "";
-    if (!timingSafeEqual(secret, c.env.TELEGRAM_WEBHOOK_SECRET)) return c.json({ error: "unauthorized" }, 401);
-    const parsed = hookSchema.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
-    log("info", "telegram_hook", { updateId: parsed.data.update_id });
-    return c.json({ ok: true });
-  });
+  app.post("/api/hooks/telegram", (c) => telegramHook(c));
+  app.get("/auth/tiktok/callback", (c) => platformOauthCallback(c, "tiktok"));
+  app.get("/auth/pinterest/callback", (c) => platformOauthCallback(c, "pinterest"));
 }

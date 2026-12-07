@@ -1,0 +1,5 @@
+order_id,sub_id,status,nilai_pesanan,komisi,waktu_pembelian
+ORD-CACAT-OK,instagram-setrika-uap-49,selesai,259000,12950,2026-11-20T10:15:00+07:00
+,instagram-rak-49,selesai,189000,9000,2026-11-21T08:00:00+07:00
+ORD-CACAT-RUSAK,SUB ID SPASI,lunas,189000,12.950,kemarin
+ORD-CACAT-OK,instagram-setrika-uap-49,selesai,1000,100,2026-11-22T08:00:00+07:00

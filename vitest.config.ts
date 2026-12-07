@@ -1,7 +1,7 @@
-import { mkdirSync, writeFileSync, existsSync } from "node:fs";
-import path from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
 if (!existsSync("dist/client/index.html")) {
   mkdirSync("dist/client", { recursive: true });
@@ -22,6 +22,7 @@ export default defineConfig({
     }),
   ],
   test: {
+    include: ["test/**/*.test.ts"],
     setupFiles: ["./test/setup.ts"],
     testTimeout: 30_000,
     hookTimeout: 30_000,

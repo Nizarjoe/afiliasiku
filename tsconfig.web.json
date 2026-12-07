@@ -11,10 +11,10 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
-    "verbatimModuleSyntax": true,
     "types": ["vite/client"]
   },
-  "include": ["web/src/**/*.ts", "web/src/**/*.tsx", "web/vite.config.ts"]
+  "include": ["demo/src/**/*.ts", "demo/src/**/*.tsx", "demo/vite.config.ts", "web/vite.config.ts"]
 }

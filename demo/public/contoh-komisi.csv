@@ -1,0 +1,5 @@
+order_id,sub_id,status,nilai_pesanan,komisi,waktu_pembelian
+ORD-CONTOH-01,instagram-setrika-uap-lipat-49,selesai,259000,12950,2026-11-18T09:05:00+07:00
+ORD-CONTOH-02,tiktok-blender-kaca-49,selesai,349000,17450,2026-11-19T14:40:00+07:00
+ORD-CONTOH-03,x-rak-sepatu-49,tertunda,189000,9450,2026-11-20T11:15:00+07:00
+ORD-CONTOH-04,telegram-lampu-meja-49,dibatalkan,99000,0,2026-11-21T16:00:00+07:00

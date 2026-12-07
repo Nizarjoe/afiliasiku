@@ -15,18 +15,27 @@ describe("claim and cron", () => {
   it("claims due rows once and treats an existing workflow id as success", async () => {
     const seeded = await seedAccount({ platform: "instagram" });
     const now = epochFromWib(2026, 11, 28, 10, 0, 0);
-    const insert = async (slot: number) => {
+    const insert = async (slot: number, platform: string) => {
       await env.DB.prepare(
         `INSERT INTO schedules (
           id, social_account_id, product_id, media_id, platform, run_at, wib_day, slot, stage,
           text_hash, caption, status, revision, publish_phase, created_at
-        ) VALUES (?1, ?2, ?3, ?4, 'instagram', ?5, '2026-11-28', ?6, 3, ?7, 'Kaos #iklan', 'queued', 0, 'start', ?5)`,
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, '2026-11-28', ?7, 3, ?8, 'Kaos #iklan', 'queued', 0, 'start', ?6)`,
       )
-        .bind(crypto.randomUUID(), seeded.accountId, seeded.productId, seeded.mediaId, now - 60_000, slot, `h${slot}`)
+        .bind(
+          crypto.randomUUID(),
+          seeded.accountId,
+          seeded.productId,
+          seeded.mediaId,
+          platform,
+          now - 60_000,
+          slot,
+          `h${slot}`,
+        )
         .run();
     };
-    await insert(1);
-    await insert(2);
+    await insert(1, "instagram");
+    await insert(2, "threads");
     const started = performance.now();
     const first = await claimDue(env.DB, now);
     const claimMs = performance.now() - started;

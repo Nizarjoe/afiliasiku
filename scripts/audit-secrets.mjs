@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-const roots = ["src", "web", "test", "migrations", "scripts", ".github", "dist"];
+const roots = ["src", "web", "test", "migrations", "scripts", ".github", "dist", "demo/src", "wrangler.jsonc"];
 const patterns = [
   { name: "private-key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
   { name: "aws-access-key", re: /AKIA[0-9A-Z]{16}/ },
@@ -16,10 +16,15 @@ const patterns = [
   { name: "run-worker-first-bool", re: /"run_worker_first"\s*:\s*true/ },
   { name: "other-project-worker", re: /affiliate-fullstack/ },
   { name: "other-project-db", re: /affiliate-db/ },
+  { name: "forbidden-resource", re: /affiliate-hub|our-forever|songkok-sales-recap|affiliate-fullstack-fixed|affiliate-hub-ai|fetch-test-nz|songkok-db|affiliate-fullstack|pegboard/ },
 ];
 
 function files(dir, found = []) {
   if (!existsSync(dir)) return found;
+  if (statSync(dir).isFile()) {
+    found.push(dir);
+    return found;
+  }
   for (const entry of readdirSync(dir)) {
     if (entry === "node_modules" || entry === ".wrangler") continue;
     const full = path.join(dir, entry);

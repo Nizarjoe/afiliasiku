@@ -1,0 +1,102 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "afiliasiku",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-28",
+  "account_id": "e7f907c53e393bffb6ec66ed8e89b045",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist/client",
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "afiliasiku-db",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "migrations"
+    },
+    {
+      "binding": "DEV_DB",
+      "database_name": "afiliasiku-dev",
+      "database_id": "00000000-0000-0000-0000-000000000002",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "afiliasiku-media"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "BIO",
+      "id": "00000000000000000000000000000002"
+    }
+  ],
+  "analytics_engine_datasets": [
+    {
+      "binding": "ANALYTICS",
+      "dataset": "afiliasiku_clicks"
+    }
+  ],
+  "workflows": [
+    {
+      "name": "afiliasiku-publish",
+      "binding": "PUBLISH_WORKFLOW",
+      "class_name": "PublishWorkflow"
+    },
+    {
+      "name": "afiliasiku-backup",
+      "binding": "BACKUP_WORKFLOW",
+      "class_name": "BackupWorkflow"
+    },
+    {
+      "name": "afiliasiku-feed",
+      "binding": "FEED_WORKFLOW",
+      "class_name": "FeedWorkflow"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "triggers": {
+    "crons": ["* * * * *", "0 * * * *"]
+  },
+  "vars": {
+    "OWNER_EMAIL": "owner@example.com",
+    "POLICY_AUD": "policy-aud-test",
+    "TEAM_DOMAIN": "https://test.cloudflareaccess.com",
+    "ACCESS_JWKS_URL": "https://test.cloudflareaccess.com/cdn-cgi/access/certs",
+    "ALLOWED_ORIGIN": "https://afiliasiku.test",
+    "R2_ACCESS_KEY_ID": "test-r2-access-key",
+    "R2_SECRET_ACCESS_KEY": "test-r2-secret-not-a-real-key",
+    "R2_ACCOUNT_ID": "test-account",
+    "R2_BUCKET_NAME": "afiliasiku-media",
+    "MEDIA_ENC_KEY_B64": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+    "MEDIA_ENC_KEY_ID": "v1",
+    "MEDIA_ENC_KEY_B64_NEXT": "YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODk=",
+    "MEDIA_ENC_KEY_ID_NEXT": "v2",
+    "SETUP_TOKEN": "test-setup-token",
+    "TELEGRAM_BOT_TOKEN": "test:telegram-token",
+    "TELEGRAM_WEBHOOK_SECRET": "test-telegram-webhook-secret",
+    "TELEGRAM_ALERT_CHAT_ID": "1",
+    "CF_API_TOKEN": "test-cf-api-token",
+    "CF_ACCOUNT_ID": "test-account",
+    "D1_DATABASE_ID": "00000000-0000-0000-0000-000000000001",
+    "SHOPEE_AFFILIATE_ID": "testaffiliate",
+    "TELEGRAM_ALLOW_CHAT_IDS": "1",
+    "META_APP_ID": "test-meta-app",
+    "META_APP_SECRET": "test-meta-secret",
+    "GOOGLE_CLIENT_ID": "test-google-client",
+    "GOOGLE_CLIENT_SECRET": "test-google-secret",
+    "PINTEREST_CLIENT_ID": "test-pinterest-client",
+    "PINTEREST_CLIENT_SECRET": "test-pinterest-secret",
+    "TIKTOK_CLIENT_KEY": "test-tiktok-key",
+    "TIKTOK_CLIENT_SECRET": "test-tiktok-secret",
+    "PINTEREST_ENABLED": "false",
+    "AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fast"
+  }
+}
